@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { BookOpen, Download, FileText, Plus, Upload } from 'lucide-react';
+import { BookOpen, Download, FileText, Plus } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -8,6 +8,7 @@ import { Modal } from '@/components/ui/Modal';
 import { AsyncView, EmptyState } from '@/components/ui/Feedback';
 import { NoResults, ResultCount, SearchInput } from '@/components/ui/SearchInput';
 import { PostActions } from '@/components/campus/PostActions';
+import { NoteUploader } from '@/components/campus/NoteUploader';
 import { useAsync } from '@/hooks/useAsync';
 import { useAuth } from '@/store/authStore';
 import { toast } from '@/store/uiStore';
@@ -27,8 +28,6 @@ export default function StudyPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState({ name: '', subject: '', description: '' });
   const [saving, setSaving] = useState(false);
-  const [noteTitle, setNoteTitle] = useState('');
-  const [noteFile, setNoteFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [query, setQuery] = useState('');
   const [noteQuery, setNoteQuery] = useState('');
@@ -48,12 +47,11 @@ export default function StudyPage() {
     finally { setSaving(false); }
   };
 
-  const upload = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!openRoom || !noteFile) { toast.error('Choose a file to upload.'); return; }
+  const upload = async (title: string, file: File): Promise<boolean> => {
+    if (!openRoom) return false;
     setUploading(true);
-    try { await uploadStudyNote(openRoom.id, noteTitle, noteFile); toast.success('Note shared.'); setNoteTitle(''); setNoteFile(null); await notes.reload(); }
-    catch (err) { toast.error(friendlyError(err)); }
+    try { await uploadStudyNote(openRoom.id, title, file); toast.success('Note shared.'); await notes.reload(); return true; }
+    catch (err) { toast.error(friendlyError(err)); return false; }
     finally { setUploading(false); }
   };
 
@@ -96,12 +94,7 @@ export default function StudyPage() {
         {openRoom && (
           <div className="space-y-4">
             {openRoom.description && <p className="text-sm text-muted">{openRoom.description}</p>}
-            <form onSubmit={upload} className="space-y-2 rounded-2xl bg-mint/30 p-3">
-              <p className="flex items-center gap-1.5 text-sm font-semibold text-forest"><Upload className="h-4 w-4" aria-hidden="true" /> Share a note</p>
-              <Input label="Note title" value={noteTitle} onChange={(e) => setNoteTitle(e.target.value)} required maxLength={100} />
-              <input aria-label="Note file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,image/*" onChange={(e) => setNoteFile(e.target.files?.[0] ?? null)} className="block w-full text-sm text-muted" />
-              <Button type="submit" size="sm" loading={uploading}>Upload</Button>
-            </form>
+            <NoteUploader uploading={uploading} onSubmit={upload} />
             {allNotes.length > 3 && <SearchInput value={noteQuery} onChange={setNoteQuery} label="Search notes" placeholder="Search notes" />}
             <AsyncView loading={notes.loading} error={notes.error} onRetry={() => void notes.reload()} hasData={!!notes.data} isEmpty={noteRows.length === 0} empty={noteTokens.length > 0 ? <p className="py-3 text-center text-sm text-muted">No notes match “{noteQuery.trim()}”.</p> : <p className="py-3 text-center text-sm text-muted">No notes shared yet.</p>}>
               <ul className="space-y-2">
