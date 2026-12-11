@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
 import { AsyncView, EmptyState } from '@/components/ui/Feedback';
 import { ChatRoom } from '@/components/chat/ChatRoom';
+import { MuteButton } from '@/components/chat/MuteButton';
 import { useAsync } from '@/hooks/useAsync';
 import { usePresence } from '@/store/presenceStore';
 import { listMine } from '@/lib/api/conversations';
@@ -41,14 +42,14 @@ export default function ChatRoomPage() {
           conversationId={id}
           emptyText={person ? `Say hi to ${firstName(person.full_name) || person.full_name}.` : 'Say hi.'}
           canPin
-          header={<ChatHeader person={person ?? null} online={!!conv.other_user_id && online.includes(conv.other_user_id)} />}
+          header={<ChatHeader conversationId={id} person={person ?? null} online={!!conv.other_user_id && online.includes(conv.other_user_id)} />}
         />
       )}
     </AsyncView>
   );
 }
 
-function ChatHeader({ person, online }: { person: PublicProfile | null; online: boolean }) {
+function ChatHeader({ conversationId, person, online }: { conversationId: string; person: PublicProfile | null; online: boolean }) {
   const name = person?.full_name ?? 'Chat';
   const status = online ? 'Online' : person?.last_seen_at ? formatLastSeen(person.last_seen_at) : person ? `@${person.username}` : '';
   return (
@@ -64,6 +65,7 @@ function ChatHeader({ person, online }: { person: PublicProfile | null; online: 
           <span className="block truncate text-xs text-muted">{status}</span>
         </span>
       </Link>
+      <MuteButton conversationId={conversationId} compact />
     </div>
   );
 }

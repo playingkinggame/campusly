@@ -2,8 +2,7 @@ import { supabase } from '../supabase';
 import { unwrap } from '../errors';
 import { requireUserId } from './auth';
 import { getMiniProfiles } from './profiles';
-import { compressImage, uploadFile, validateFile } from './storage';
-import { safeFileName } from '../utils';
+import { uploadFile, validateFile } from './storage';
 import type { Announcement, Group, GroupMember, GroupRole, MiniProfile, PinnedMessage } from '@/types/db';
 
 export interface GroupWithRole extends Group { role: GroupRole }
@@ -87,12 +86,11 @@ export async function updateGroup(id: string, patch: { name?: string; descriptio
   return unwrap<Group>(res);
 }
 
-export async function uploadGroupAvatar(file: File): Promise<string> {
-  const problem = validateFile('avatars', file);
+export async function uploadGroupAvatar(blob: Blob): Promise<string> {
+  const problem = validateFile('avatars', { size: blob.size, type: blob.type || 'image/jpeg' });
   if (problem) throw new Error(problem);
   const me = await requireUserId();
-  const blob = await compressImage(file, 640, 0.85);
-  const path = `${me}/group-${safeFileName(file.name.replace(/\.[^.]+$/, '.jpg'))}`;
+  const path = `${me}/group-${Date.now()}.jpg`;
   await uploadFile('avatars', path, blob, blob.type || 'image/jpeg');
   return path;
 }

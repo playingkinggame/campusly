@@ -14,6 +14,13 @@ import { friendlyError } from '@/lib/errors';
 import { cn, formatClock, formatDateTime } from '@/lib/utils';
 import type { ChatMessage } from '@/lib/api/chat';
 
+/** Stable colour per sender so people are easy to tell apart in a group (like WhatsApp). */
+function nameColor(id?: string | null): string {
+  let h = 0;
+  for (const ch of id ?? '') h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `hsl(${h} 70% 55%)`;
+}
+
 function MediaImage({ path, name }: { path: string; name: string | null }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -98,7 +105,7 @@ export function MessageBubble({ message, meId, isMine, showAuthor, canPin, onRep
     <div className={cn('flex gap-2', isMine ? 'justify-end' : 'justify-start')}>
       {showAuthor && !isMine && <Avatar path={message.sender?.avatar_path} name={message.sender?.full_name} size={28} className="mt-1" />}
       <div className={cn('flex max-w-[86%] flex-col sm:max-w-[76%]', isMine ? 'items-end' : 'items-start')}>
-        {showAuthor && !isMine && <p className="mb-0.5 px-1 text-[11px] font-semibold text-muted">{message.sender?.full_name ?? 'Someone'}</p>}
+        {showAuthor && !isMine && <p className="mb-0.5 px-1 text-xs font-bold" style={{ color: nameColor(message.sender_id) }}>{message.sender?.full_name ?? 'Someone'}</p>}
         <div className={cn('rounded-2xl px-3 py-2 text-sm shadow-sm', isMine ? 'rounded-br-md bg-brand text-on-brand' : 'rounded-bl-md border border-line bg-surface text-ink')}>
           {deleted ? (
             <p className={cn('italic', isMine ? 'text-on-brand/75' : 'text-muted')}>This message was unsent</p>

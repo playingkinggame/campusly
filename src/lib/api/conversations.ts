@@ -1,5 +1,6 @@
 import { supabase } from '../supabase';
 import { unwrap } from '../errors';
+import { requireUserId } from './auth';
 import type { ConversationSummary } from '@/types/db';
 
 export async function listMine(): Promise<ConversationSummary[]> {
@@ -28,4 +29,16 @@ export async function markAllDelivered(): Promise<void> {
 export async function canSend(conversationId: string): Promise<boolean> {
   const res = await supabase.rpc('can_send', { cid: conversationId });
   return res.error ? false : res.data === true;
+}
+
+export async function getMuted(conversationId: string): Promise<boolean> {
+  const me = await requireUserId();
+  const res = await supabase.from('conversation_members').select('muted').eq('conversation_id', conversationId).eq('user_id', me).maybeSingle();
+  return unwrap<{ muted: boolean } | null>(res)?.muted ?? false;
+}
+
+export async function setMuted(conversationId: string, muted: boolean): Promise<void> {
+  const me = await requireUserId();
+  const res = await supabase.from('conversation_members').update({ muted }).eq('conversation_id', conversationId).eq('user_id', me);
+  unwrap(res as { data: unknown; error: unknown });
 }

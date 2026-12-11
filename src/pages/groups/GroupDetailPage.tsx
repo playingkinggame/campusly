@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Megaphone, Pin, Plus, Settings, UserMinus, Users } from 'lucide-react';
+import { ArrowLeft, Camera, Megaphone, Pin, Plus, Settings, Trash2, UserMinus, Users } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -9,11 +9,14 @@ import { Input, Textarea } from '@/components/ui/Field';
 import { ConfirmDialog, Modal } from '@/components/ui/Modal';
 import { Tabs } from '@/components/ui/Tabs';
 import { ChatRoom } from '@/components/chat/ChatRoom';
+import { MuteButton } from '@/components/chat/MuteButton';
+import { PhotoCropper } from '@/components/ui/PhotoCropper';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { useAsync } from '@/hooks/useAsync';
 import { useAuth } from '@/store/authStore';
 import { toast } from '@/store/uiStore';
 import { friendlyError } from '@/lib/errors';
+import { removeFile } from '@/lib/api/storage';
 import { searchPeople, tokenize } from '@/lib/search';
 import { listAccepted } from '@/lib/api/connections';
 import { listPinned, unpinMessage } from '@/lib/api/chat';
@@ -35,7 +38,10 @@ export default function GroupDetailPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [cropFile, setCropFile] = useState<File | null>(null);      // photo being adjusted
+  const [avatarBlob, setAvatarBlob] = useState<Blob | null>(null);   // adjusted photo, uploaded on Save
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [removeAvatar, setRemoveAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
@@ -46,6 +52,13 @@ export default function GroupDetailPage() {
   const [busyMember, setBusyMember] = useState<string | null>(null);
   const [memberQuery, setMemberQuery] = useState('');
   const [addQuery, setAddQuery] = useState('');
+
+  useEffect(() => {
+    if (!avatarBlob) { setAvatarPreview(null); return; }
+    const u = URL.createObjectURL(avatarBlob);
+    setAvatarPreview(u);
+    return () => URL.revokeObjectURL(u);
+  }, [avatarBlob]);
 
   const state = useAsync(async () => {
     const data = await getGroup(id);
@@ -74,7 +87,9 @@ export default function GroupDetailPage() {
     if (!group) return;
     setName(group.name);
     setDescription(group.description ?? '');
-    setAvatarFile(null);
+    setCropFile(null);
+    setAvatarBlob(null);
+    setRemoveAvatar(false);
     setSettingsOpen(true);
   };
 
@@ -83,9 +98,10 @@ export default function GroupDetailPage() {
     if (!group) return;
     setSaving(true);
     try {
-      let avatarPath = group.avatar_path;
-      if (avatarFile) avatarPath = await uploadGroupAvatar(avatarFile);
+      let avatarPath = removeAvatar ? null : group.avatar_path;
+      if (avatarBlob) avatarPath = await uploadGroupAvatar(avatarBlob);
       await updateGroup(group.id, { name: name.trim(), description: description.trim() || null, avatar_path: avatarPath });
+      if (group.avatar_path && group.avatar_path !== avatarPath) void removeFile('avatars', group.avatar_path); // free the old photo's storage
       toast.success('Group updated.');
       setSettingsOpen(false);
       await state.reload();
@@ -172,6 +188,7 @@ export default function GroupDetailPage() {
                 {group.description && <p className="mt-1 text-sm text-muted">{group.description}</p>}
               </div>
               <div className="flex flex-wrap gap-2">
+                {role && <MuteButton conversationId={group.id} />}
                 {canManage && <Button variant="secondary" size="sm" onClick={openSettings}><Settings className="h-4 w-4" aria-hidden="true" /> Settings</Button>}
                 {role && role !== 'owner' && <Button variant="ghost" size="sm" onClick={() => setLeavingOpen(true)}>Leave</Button>}
                 {!role && group.visibility === 'public' && <Button size="sm" loading={joining} onClick={() => void join()}>Join group</Button>}
@@ -191,6 +208,7 @@ export default function GroupDetailPage() {
               {tab === 'chat' && (
                 <ChatRoom
                   conversationId={group.id}
+                  showAuthors
                   canPin={canManage}
                   onPinChanged={() => void state.reload()}
                   className="flex h-[65vh] min-h-[420px] flex-col overflow-hidden !p-0"
@@ -274,12 +292,36 @@ export default function GroupDetailPage() {
             <Card><EmptyState icon={<Users className="h-6 w-6" />} title="This group is private" text="Ask an admin to add you, or join a public group from the Groups page." action={<Link to="/groups"><Button size="sm">Browse groups</Button></Link>} /></Card>
           )}
 
-          <Modal open={settingsOpen} title="Group settings" onClose={() => setSettingsOpen(false)} footer={<><Button variant="ghost" onClick={() => setSettingsOpen(false)}>Cancel</Button><Button type="submit" form="group-settings" loading={saving}>Save</Button></>}>
-            <form id="group-settings" onSubmit={saveSettings} className="space-y-3">
-              <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required />
-              <Textarea label="Description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} hint={`${description.length}/300`} />
-              <div><label htmlFor="group-avatar" className="block text-sm font-semibold text-forest">Group photo</label><input id="group-avatar" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setAvatarFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm text-muted" /></div>
-            </form>
+          <Modal
+            open={settingsOpen}
+            title={cropFile ? 'Adjust group photo' : 'Group settings'}
+            onClose={() => { setCropFile(null); setSettingsOpen(false); }}
+            footer={cropFile ? undefined : <><Button variant="ghost" onClick={() => setSettingsOpen(false)}>Cancel</Button><Button type="submit" form="group-settings" loading={saving}>Save</Button></>}
+          >
+            {cropFile ? (
+              <PhotoCropper file={cropFile} onCancel={() => setCropFile(null)} onDone={(blob) => { setAvatarBlob(blob); setRemoveAvatar(false); setCropFile(null); }} />
+            ) : (
+              <form id="group-settings" onSubmit={saveSettings} className="space-y-4">
+                <div className="flex flex-col items-center gap-3">
+                  <Avatar src={avatarPreview ?? (removeAvatar ? null : undefined)} path={removeAvatar ? null : group.avatar_path} name={name || group.name} size={104} />
+                  <input
+                    id="group-avatar" type="file" accept="image/jpeg,image/png,image/webp" className="sr-only"
+                    onChange={(e) => { const f = e.target.files?.[0]; if (f) setCropFile(f); e.target.value = ''; }}
+                  />
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <label htmlFor="group-avatar" className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-brand px-4 text-sm font-semibold text-on-brand hover:bg-brand-600 focus-within:ring-2 focus-within:ring-brand">
+                      <Camera className="h-4 w-4" aria-hidden="true" /> {avatarPreview || group.avatar_path ? 'Change photo' : 'Add group photo'}
+                    </label>
+                    {(avatarPreview || (group.avatar_path && !removeAvatar)) && (
+                      <Button variant="ghost" onClick={() => { setAvatarBlob(null); setRemoveAvatar(true); }}><Trash2 className="h-4 w-4" aria-hidden="true" /> Remove</Button>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted">JPG, PNG or WebP. You can zoom and move it before saving.</p>
+                </div>
+                <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required />
+                <Textarea label="Description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} hint={`${description.length}/300`} />
+              </form>
+            )}
           </Modal>
 
           <Modal open={addOpen} title="Add a connection" onClose={() => setAddOpen(false)}>

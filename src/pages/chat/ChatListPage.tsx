@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MessageCircle } from 'lucide-react';
+import { BellOff, MessageCircle } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Card } from '@/components/ui/Card';
 import { CountBadge } from '@/components/ui/Badge';
@@ -101,7 +101,10 @@ export default function ChatListPage() {
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1">
                       <span className="text-[11px] text-muted">{timeAgo(conv.last_message_at)}</span>
-                      {conv.unread_count > 0 && <CountBadge n={conv.unread_count} />}
+                      <span className="flex items-center gap-1">
+                        {conv.muted && <BellOff className="h-3.5 w-3.5 text-muted" aria-label="Muted" />}
+                        {conv.unread_count > 0 && (conv.muted ? <span className="min-w-5 rounded-full bg-muted/30 px-1.5 text-center text-[11px] font-semibold text-muted">{conv.unread_count}</span> : <CountBadge n={conv.unread_count} />)}
+                      </span>
                     </span>
                   </Link>
                   {!isGroup && username && <span className="sr-only">Open chat with {name}</span>}
