@@ -2,7 +2,7 @@ import { supabase } from '../supabase';
 import { AppError, unwrap } from '../errors';
 import { requireUserId } from './auth';
 import { getMiniProfiles } from './profiles';
-import { compressImage, uploadFile, validateFile } from './storage';
+import { compressImage, removeFile, uploadFile, validateFile } from './storage';
 import { safeFileName } from '../utils';
 import type { Message, MessageKind, MessageReaction, MessageReceipt, MiniProfile, PinnedMessage } from '@/types/db';
 
@@ -133,8 +133,12 @@ export async function editMessage(id: string, body: string): Promise<Message> {
 }
 
 export async function unsendMessage(id: string): Promise<void> {
+  // The database clears media_path on unsend, so read it first and delete the file afterwards.
+  const before = await supabase.from('messages').select('kind, media_path').eq('id', id).maybeSingle();
   const res = await supabase.from('messages').update({ deleted_at: new Date().toISOString() }).eq('id', id);
   unwrap(res as { data: unknown; error: unknown });
+  const m = before.data as { kind?: string; media_path?: string | null } | null;
+  if (m?.media_path) await removeFile(m.kind === 'voice' ? 'voice-notes' : 'chat-files', m.media_path);
 }
 
 export async function toggleReaction(messageId: string, emoji: string, active: boolean): Promise<void> {

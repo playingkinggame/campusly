@@ -2,7 +2,7 @@ import { supabase } from '../supabase';
 import { unwrap } from '../errors';
 import { requireUserId } from './auth';
 import { getMiniProfiles, PUBLIC_COLUMNS } from './profiles';
-import { compressImage, signedUrl, uploadFile, validateFile } from './storage';
+import { compressImage, forgetSignedUrl, removeFile, signedUrl, uploadFile, validateFile } from './storage';
 import { safeFileName } from '../utils';
 import type {
   EventRow, LostFound, MiniProfile, Notice, PublicProfile, Ride, SeniorQuestion, StudyNote, StudyRoom,
@@ -137,8 +137,13 @@ export async function createStudyRoom(name: string, subject: string, description
 }
 
 export async function deleteStudyRoom(id: string): Promise<void> {
+  // Rows cascade in the database, but the files do not: collect this student's files first.
+  const me = await requireUserId();
+  const mine = await supabase.from('study_notes').select('file_path').eq('room_id', id).eq('uploader_id', me);
+  const paths = ((mine.data ?? []) as Array<{ file_path: string }>).map((r) => r.file_path);
   const res = await supabase.from('study_rooms').delete().eq('id', id);
   unwrap(res as { data: unknown; error: unknown });
+  if (paths.length) await supabase.storage.from('notes').remove(paths); // best effort; DB trigger is the safety net
 }
 
 export async function listStudyNotes(roomId: string): Promise<StudyNoteWithUploader[]> {
@@ -158,12 +163,16 @@ export async function uploadStudyNote(roomId: string, title: string, file: File)
     room_id: roomId, title: title.trim(), file_path: path, file_name: file.name,
     mime_type: file.type, size_bytes: file.size,
   });
+  if ((res as { error: unknown }).error) await removeFile('notes', path); // don't leave an orphan file behind
   unwrap(res as { data: unknown; error: unknown });
 }
 
 export async function deleteStudyNote(id: string): Promise<void> {
+  const row = await supabase.from('study_notes').select('file_path').eq('id', id).maybeSingle();
   const res = await supabase.from('study_notes').delete().eq('id', id);
   unwrap(res as { data: unknown; error: unknown });
+  const path = (row.data as { file_path?: string } | null)?.file_path;
+  if (path) { await removeFile('notes', path); forgetSignedUrl('notes', path); } // free the storage, not just the row
 }
 
 export function studyNoteUrl(path: string, name: string | null): Promise<string> {
