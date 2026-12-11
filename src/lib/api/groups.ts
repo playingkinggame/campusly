@@ -60,6 +60,12 @@ export async function joinGroup(id: string): Promise<void> {
   unwrap(res as { data: unknown; error: unknown });
 }
 
+/** Owner only. Deletes the group, its messages and its files (see supabase/phase11_delete_group.sql). */
+export async function deleteGroup(id: string): Promise<void> {
+  const res = await supabase.rpc('delete_group', { p_group: id });
+  unwrap(res as { data: unknown; error: unknown });
+}
+
 export async function leaveGroup(id: string): Promise<void> {
   const me = await requireUserId();
   const res = await supabase.from('group_members').delete().eq('group_id', id).eq('user_id', me);

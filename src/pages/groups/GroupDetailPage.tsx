@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Camera, Megaphone, Pin, Plus, Settings, Trash2, UserMinus, Users } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
@@ -21,7 +21,7 @@ import { searchPeople, tokenize } from '@/lib/search';
 import { listAccepted } from '@/lib/api/connections';
 import { listPinned, unpinMessage } from '@/lib/api/chat';
 import {
-  addGroupMember, createAnnouncement, deleteAnnouncement, getGroup, joinGroup, leaveGroup,
+  addGroupMember, createAnnouncement, deleteAnnouncement, deleteGroup, getGroup, joinGroup, leaveGroup,
   listAnnouncements, removeGroupMember, setGroupRole, updateGroup, uploadGroupAvatar,
 } from '@/lib/api/groups';
 import { formatDateTime, timeAgo } from '@/lib/utils';
@@ -32,6 +32,7 @@ type Tab = 'chat' | 'members' | 'announcements' | 'pinned';
 
 export default function GroupDetailPage() {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const me = useAuth((s) => s.userId) as string;
   const [tab, setTab] = useState<Tab>('chat');
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -46,6 +47,9 @@ export default function GroupDetailPage() {
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementBusy, setAnnouncementBusy] = useState(false);
+  const [removing, setRemoving] = useState<MiniProfile | null>(null);   // member waiting for "remove?" confirmation
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [leavingOpen, setLeavingOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -125,6 +129,13 @@ export default function GroupDetailPage() {
     finally { setLeaving(false); }
   };
 
+  const removeGroup = async () => {
+    if (!group) return;
+    setDeleting(true);
+    try { await deleteGroup(group.id); toast.success('Group deleted.'); navigate('/groups', { replace: true }); }
+    catch (e) { toast.error(friendlyError(e)); setDeleting(false); }
+  };
+
   const addMember = async (person: MiniProfile) => {
     if (!group) return;
     setBusyMember(person.id);
@@ -136,7 +147,7 @@ export default function GroupDetailPage() {
   const removeMember = async (person: MiniProfile) => {
     if (!group) return;
     setBusyMember(person.id);
-    try { await removeGroupMember(group.id, person.id); toast.success('Member removed.'); await state.reload(); }
+    try { await removeGroupMember(group.id, person.id); toast.success(`${person.full_name} removed.`); setRemoving(null); await state.reload(); }
     catch (e) { toast.error(friendlyError(e)); }
     finally { setBusyMember(null); }
   };
@@ -233,11 +244,11 @@ export default function GroupDetailPage() {
                         {role === 'owner' && m.user_id !== me && m.role !== 'owner' && (
                           <div className="flex flex-wrap gap-1">
                             <Button variant="ghost" size="sm" loading={busyMember === m.user_id} onClick={() => void changeRole(m.person!, m.role === 'admin' ? 'member' : 'admin')}>{m.role === 'admin' ? 'Demote' : 'Make admin'}</Button>
-                            <Button variant="ghost" size="sm" loading={busyMember === m.user_id} onClick={() => void removeMember(m.person!)}><UserMinus className="h-4 w-4" aria-hidden="true" /> Remove</Button>
+                            <Button variant="ghost" size="sm" loading={busyMember === m.user_id} onClick={() => setRemoving(m.person!)}><UserMinus className="h-4 w-4" aria-hidden="true" /> Remove</Button>
                           </div>
                         )}
                         {role === 'admin' && m.role === 'member' && (
-                          <Button variant="ghost" size="sm" loading={busyMember === m.user_id} onClick={() => void removeMember(m.person!)}><UserMinus className="h-4 w-4" aria-hidden="true" /> Remove</Button>
+                          <Button variant="ghost" size="sm" loading={busyMember === m.user_id} onClick={() => setRemoving(m.person!)}><UserMinus className="h-4 w-4" aria-hidden="true" /> Remove</Button>
                         )}
                       </li>
                     ))}
@@ -320,6 +331,13 @@ export default function GroupDetailPage() {
                 </div>
                 <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} required />
                 <Textarea label="Description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} hint={`${description.length}/300`} />
+                {role === 'owner' && (
+                  <div className="space-y-2 rounded-2xl border border-danger-ink/40 p-3">
+                    <p className="text-sm font-semibold text-danger-ink">Danger zone</p>
+                    <p className="text-xs text-muted">Deleting removes the group, all its messages and files for everyone. This cannot be undone.</p>
+                    <Button variant="danger" size="sm" onClick={() => { setSettingsOpen(false); setDeleteOpen(true); }}><Trash2 className="h-4 w-4" aria-hidden="true" /> Delete group</Button>
+                  </div>
+                )}
               </form>
             )}
           </Modal>
@@ -339,6 +357,8 @@ export default function GroupDetailPage() {
             {addable.length > 0 && addRows.length === 0 && <p className="py-4 text-center text-sm text-muted">No connection matches “{addQuery.trim()}”.</p>}
           </Modal>
 
+          <ConfirmDialog open={!!removing} title={`Remove ${removing?.full_name ?? 'this person'}?`} text="They will lose access to the group and its chat. You can add them back later." confirmLabel="Remove" danger loading={!!removing && busyMember === removing.id} onConfirm={() => removing && void removeMember(removing)} onClose={() => setRemoving(null)} />
+          <ConfirmDialog open={deleteOpen} title={`Delete “${group.name}”?`} text="All messages, photos, files, announcements and members of this group will be permanently deleted for everyone. This cannot be undone." confirmLabel="Delete group" danger loading={deleting} onConfirm={() => void removeGroup()} onClose={() => setDeleteOpen(false)} />
           <ConfirmDialog open={leavingOpen} title="Leave this group?" text="You will stop receiving its messages. You can join again if it is public." confirmLabel="Leave" danger loading={leaving} onConfirm={() => void leave()} onClose={() => setLeavingOpen(false)} />
         </div>
       )}

@@ -3,6 +3,8 @@ import { Camera, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Input, Textarea } from '@/components/ui/Field';
+import { Modal } from '@/components/ui/Modal';
+import { PhotoCropper } from '@/components/ui/PhotoCropper';
 import { TagInput } from '@/components/ui/TagInput';
 import { friendlyError } from '@/lib/errors';
 import {
@@ -27,6 +29,7 @@ const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const REG_RE = /^[0-9]{2}[a-z]{3}[0-9]{4}$/i;
 
 export function ProfileForm({ mode, initial, onSaved, onCancel }: Props) {
+  const [cropFile, setCropFile] = useState<File | null>(null); // photo being adjusted
   const [fullName, setFullName] = useState(initial.full_name ?? '');
   const [username, setUsername] = useState(initial.username ?? '');
   const [regNo, setRegNo] = useState(initial.reg_no ?? '');
@@ -92,7 +95,7 @@ export function ProfileForm({ mode, initial, onSaved, onCancel }: Props) {
       return;
     }
     setErrors((e) => ({ ...e, avatar: undefined }));
-    setAvatarFile(f);
+    setCropFile(f); // let the person move / zoom it first
   };
 
   const validate = (): Errors => {
@@ -171,11 +174,11 @@ export function ProfileForm({ mode, initial, onSaved, onCancel }: Props) {
         <Avatar src={preview} path={initial.avatar_path} name={fullName || 'You'} size={88} />
         <div className="space-y-1.5">
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" id="avatar-input"
-            onChange={(e) => pickFile(e.target.files?.[0])} />
+            onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ''; }} />
           <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
             <Camera className="h-4 w-4" aria-hidden="true" /> {preview || initial.avatar_path ? 'Change photo' : 'Add a photo'}
           </Button>
-          <p className="text-sm text-muted">JPG, PNG or WebP. We shrink it for you.</p>
+          <p className="text-sm text-muted">JPG, PNG or WebP. You can move and zoom it before saving.</p>
           {errors.avatar && <p role="alert" className="text-sm text-danger-ink">{errors.avatar}</p>}
         </div>
       </div>
@@ -236,6 +239,15 @@ export function ProfileForm({ mode, initial, onSaved, onCancel }: Props) {
         {onCancel && <Button variant="ghost" onClick={onCancel}>Cancel</Button>}
         <Button type="submit" size="lg" loading={saving}>{mode === 'onboarding' ? 'Finish and enter Campusly' : 'Save changes'}</Button>
       </div>
+      <Modal open={!!cropFile} title="Adjust your photo" onClose={() => setCropFile(null)}>
+        {cropFile && (
+          <PhotoCropper
+            file={cropFile}
+            onCancel={() => setCropFile(null)}
+            onDone={(blob) => { setAvatarFile(new File([blob], 'avatar.jpg', { type: 'image/jpeg' })); setCropFile(null); }}
+          />
+        )}
+      </Modal>
     </form>
   );
 }
