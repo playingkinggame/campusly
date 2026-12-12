@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input, Select, Textarea } from '@/components/ui/Field';
 import { Modal } from '@/components/ui/Modal';
+import { PhotoPicker } from '@/components/ui/PhotoPicker';
 import { Tabs } from '@/components/ui/Tabs';
 import { AsyncView, EmptyState } from '@/components/ui/Feedback';
 import { NoResults, ResultCount, SearchInput } from '@/components/ui/SearchInput';
@@ -89,7 +90,7 @@ export default function LostFoundPage() {
           <Input label="Item" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required maxLength={100} />
           <Textarea label="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={600} />
           <Input label="Where?" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} maxLength={120} />
-          <div><label htmlFor="lost-photo" className="block text-sm font-semibold text-forest">Photo (optional)</label><input id="lost-photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm text-muted" /></div>
+          <PhotoPicker label="Photo (optional)" file={file} onChange={setFile} />
         </form>
       </Modal>
     </div>
