@@ -5,7 +5,7 @@ import { getMiniProfiles, PUBLIC_COLUMNS } from './profiles';
 import { compressImage, forgetSignedUrl, removeFile, signedUrl, uploadFile, validateFile } from './storage';
 import { safeFileName } from '../utils';
 import type {
-  EventRow, LostFound, MiniProfile, Notice, PublicProfile, Ride, SeniorQuestion, StudyNote, StudyRoom,
+  EventRow, LostFound, MiniProfile, Notice, PublicProfile, Ride, SeniorQuestion, StudyNote, StudyRoom, StudyRoomRole,
   TeammateInvite, TeammateMatch, TeammatePost, ConfessionFeedRow,
 } from '@/types/db';
 
@@ -121,29 +121,75 @@ export async function respondTeammateInvite(id: string, status: 'accepted' | 'de
 }
 
 /* ---------------- Study rooms ---------------- */
-export interface StudyRoomWithCreator extends StudyRoom { creator: MiniProfile | null }
+export interface StudyRoomWithCreator extends StudyRoom { creator: MiniProfile | null; joined: boolean }
 export interface StudyNoteWithUploader extends StudyNote { uploader: MiniProfile | null }
+export interface StudyRoomMember { user_id: string; role: StudyRoomRole; joined_at: string; person: MiniProfile | null }
 
+/** Rooms I can see: public ones + my own private ones. `joined` tells whether I am a member. */
 export async function listStudyRooms(): Promise<StudyRoomWithCreator[]> {
-  const res = await supabase.from('study_rooms').select('*').order('created_at', { ascending: false }).limit(100);
-  const rows = unwrap<StudyRoom[]>(res) ?? [];
-  const people = await getMiniProfiles(rows.map((r) => r.creator_id));
-  return rows.map((r) => ({ ...r, creator: people.get(r.creator_id) ?? null }));
-}
-
-export async function createStudyRoom(name: string, subject: string, description: string): Promise<void> {
-  const res = await supabase.from('study_rooms').insert({ name: name.trim(), subject: subject.trim() || null, description: description.trim() || null });
-  unwrap(res as { data: unknown; error: unknown });
-}
-
-export async function deleteStudyRoom(id: string): Promise<void> {
-  // Rows cascade in the database, but the files do not: collect this student's files first.
   const me = await requireUserId();
-  const mine = await supabase.from('study_notes').select('file_path').eq('room_id', id).eq('uploader_id', me);
-  const paths = ((mine.data ?? []) as Array<{ file_path: string }>).map((r) => r.file_path);
-  const res = await supabase.from('study_rooms').delete().eq('id', id);
-  unwrap(res as { data: unknown; error: unknown });
-  if (paths.length) await supabase.storage.from('notes').remove(paths); // best effort; DB trigger is the safety net
+  const res = await supabase.from('study_rooms').select('*').order('created_at', { ascending: false }).limit(200);
+  const rows = unwrap<StudyRoom[]>(res) ?? [];
+  const mineRes = await supabase.from('study_room_members').select('room_id').eq('user_id', me);
+  const mine = new Set((unwrap<Array<{ room_id: string }>>(mineRes) ?? []).map((r) => r.room_id));
+  const people = await getMiniProfiles(rows.map((r) => r.creator_id));
+  return rows.map((r) => ({ ...r, creator: people.get(r.creator_id) ?? null, joined: mine.has(r.id) }));
+}
+
+/** One room + my role in it (null role = not a member). Returns null when it is private or missing. */
+export async function getStudyRoom(id: string): Promise<{ room: StudyRoomWithCreator; role: StudyRoomRole | null } | null> {
+  const me = await requireUserId();
+  const res = await supabase.from('study_rooms').select('*').eq('id', id).maybeSingle();
+  const room = unwrap<StudyRoom | null>(res);
+  if (!room) return null;
+  const mem = await supabase.from('study_room_members').select('role').eq('room_id', id).eq('user_id', me).maybeSingle();
+  const role = (unwrap<{ role: StudyRoomRole } | null>(mem))?.role ?? null;
+  const people = await getMiniProfiles([room.creator_id]);
+  return { room: { ...room, creator: people.get(room.creator_id) ?? null, joined: !!role }, role };
+}
+
+export async function createStudyRoom(name: string, subject: string, description: string, visibility: 'public' | 'private'): Promise<{ id: string; code: string | null }> {
+  const res = await supabase.rpc('create_study_room', { p_name: name.trim(), p_subject: subject.trim() || null, p_description: description.trim() || null, p_visibility: visibility });
+  return unwrap<{ id: string; code: string | null }>(res as { data: { id: string; code: string | null }; error: unknown });
+}
+
+export async function joinPublicStudyRoom(id: string): Promise<void> {
+  unwrap(await supabase.rpc('join_public_study_room', { p_room: id }) as { data: unknown; error: unknown });
+}
+
+export async function joinStudyRoomByCode(code: string): Promise<string> {
+  const res = await supabase.rpc('join_study_room_by_code', { p_code: code });
+  return unwrap<string>(res as { data: string; error: unknown });
+}
+
+export async function leaveStudyRoom(id: string): Promise<void> {
+  unwrap(await supabase.rpc('leave_study_room', { p_room: id }) as { data: unknown; error: unknown });
+}
+
+export async function removeStudyRoomMember(roomId: string, userId: string): Promise<void> {
+  unwrap(await supabase.rpc('remove_study_room_member', { p_room: roomId, p_user: userId }) as { data: unknown; error: unknown });
+}
+
+export async function getStudyRoomCode(roomId: string): Promise<string | null> {
+  const res = await supabase.from('study_room_codes').select('code').eq('room_id', roomId).maybeSingle();
+  return unwrap<{ code: string } | null>(res)?.code ?? null;
+}
+
+export async function resetStudyRoomCode(roomId: string): Promise<string> {
+  const res = await supabase.rpc('reset_study_room_code', { p_room: roomId });
+  return unwrap<string>(res as { data: string; error: unknown });
+}
+
+export async function listStudyRoomMembers(roomId: string): Promise<StudyRoomMember[]> {
+  const res = await supabase.from('study_room_members').select('user_id, role, joined_at').eq('room_id', roomId).order('joined_at', { ascending: true });
+  const rows = unwrap<Array<{ user_id: string; role: StudyRoomRole; joined_at: string }>>(res) ?? [];
+  const people = await getMiniProfiles(rows.map((r) => r.user_id));
+  return rows.map((r) => ({ ...r, person: people.get(r.user_id) ?? null }));
+}
+
+/** Owner only. Deletes the room, its chat, notes and members, and frees the files. */
+export async function deleteStudyRoom(id: string): Promise<void> {
+  unwrap(await supabase.rpc('delete_study_room', { p_room: id }) as { data: unknown; error: unknown });
 }
 
 export async function listStudyNotes(roomId: string): Promise<StudyNoteWithUploader[]> {

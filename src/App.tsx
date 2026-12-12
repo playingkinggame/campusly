@@ -32,6 +32,7 @@ const ChatRoomPage = lazy(() => import('@/pages/chat/ChatRoomPage'));
 const GroupsPage = lazy(() => import('@/pages/groups/GroupsPage'));
 const NewGroupPage = lazy(() => import('@/pages/groups/NewGroupPage'));
 const GroupDetailPage = lazy(() => import('@/pages/groups/GroupDetailPage'));
+const StudyRoomPage = lazy(() => import('@/pages/campus/StudyRoomPage'));
 const EventsPage = lazy(() => import('@/pages/campus/EventsPage'));
 const TeammatesPage = lazy(() => import('@/pages/campus/TeammatesPage'));
 const StudyPage = lazy(() => import('@/pages/campus/StudyPage'));
@@ -92,6 +93,7 @@ export default function App() {
               <Route path="/events" element={<Lazy><EventsPage /></Lazy>} />
               <Route path="/teammates" element={<Lazy><TeammatesPage /></Lazy>} />
               <Route path="/study" element={<Lazy><StudyPage /></Lazy>} />
+              <Route path="/study/:id" element={<Lazy><StudyRoomPage /></Lazy>} />
               <Route path="/lost-found" element={<Lazy><LostFoundPage /></Lazy>} />
               <Route path="/rides" element={<Lazy><RidesPage /></Lazy>} />
               <Route path="/confessions" element={<Lazy><ConfessionsPage /></Lazy>} />

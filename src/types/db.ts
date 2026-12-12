@@ -157,7 +157,11 @@ export interface TeammateMatch {
   id: string; username: string; full_name: string; avatar_path: string | null; branch: string | null;
   batch: number | null; interests: string[]; matched_skills: string[]; invite_status: string | null;
 }
-export interface StudyRoom { id: string; creator_id: string; name: string; subject: string | null; description: string | null; created_at: string }
+export interface StudyRoom {
+  id: string; creator_id: string; name: string; subject: string | null; description: string | null; created_at: string;
+  visibility: 'public' | 'private'; member_count: number;
+}
+export type StudyRoomRole = 'owner' | 'member';
 export interface StudyNote {
   id: string; room_id: string; uploader_id: string; title: string; file_path: string;
   file_name: string | null; mime_type: string | null; size_bytes: number | null; created_at: string;
