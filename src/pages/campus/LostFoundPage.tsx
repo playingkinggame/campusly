@@ -24,9 +24,16 @@ type Tab = 'all' | 'lost' | 'found';
 
 function Photo({ path }: { path: string }) {
   const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => { let alive = true; lostFoundImageUrl(path).then((u) => { if (alive) setUrl(u); }).catch(() => {}); return () => { alive = false; }; }, [path]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setUrl(null); setFailed(false);
+    lostFoundImageUrl(path).then((u) => { if (alive) setUrl(u); }).catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [path]);
+  if (failed) return <div className="flex h-40 w-full items-center justify-center rounded-xl bg-mint/40 text-sm text-muted">Photo unavailable</div>;
   if (!url) return <div className="h-40 w-full animate-pulse rounded-xl bg-mint/50" aria-label="Loading photo" />;
-  return <img src={url} alt="Item photo" loading="lazy" className="h-40 w-full rounded-xl object-cover" />;
+  return <img src={url} alt="Item photo" loading="lazy" onError={() => setFailed(true)} className="h-40 w-full rounded-xl object-cover" />;
 }
 
 export default function LostFoundPage() {
